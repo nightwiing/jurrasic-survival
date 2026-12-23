@@ -1,0 +1,16 @@
+// Full headless run with creatures. args: seed fork(0/1) trace(0/1) maxT god(0/1) difficulty cruise
+import { Sim } from '../src/core/sim';
+import { Autopilot } from '../src/vehicle/autopilot';
+const a = process.argv, seed = Number(a[2]), fork = a[3] === '1', trace = a[4] === '1', maxT = Number(a[5] ?? 900), god = a[6] === '1', diff = (a[7] ?? 'ranger') as 'ranger', cruise = Number(a[8] ?? 1);
+const S = new Sim({ seed, mode: 'story', difficulty: diff }), ap = new Autopilot(); ap.preferFork = fork; ap.cruise = cruise; S.car.meters.god = god; const dmg: Record<string, number> = {}, st: Record<string, number> = {}, cp: string[] = []; let t = 0, lt = 0, retries = 0, rexAct = 0, bad = '', near = 0, lunges = 0; const w0 = performance.now(); const stN: Record<string, number> = {};
+S.bus.on('damage', (e) => { dmg[e.kind] = (dmg[e.kind] ?? 0) + e.amount; if (trace) console.log('   DMG', e.kind, e.amount.toFixed(0), 'v', e.speed.toFixed(0)); }); S.bus.on('stunt', (e) => { stN[e.name] = (stN[e.name] ?? 0) + 1; }); S.bus.on('checkpoint', () => { cp.push((t - lt).toFixed(0)); lt = t; });
+const fails: string[] = []; S.bus.on('damage', (e) => { if (e.kind === 'landing' && trace) console.log('LAND', S.zone.kind, (-e.z - S.zone.u0) | 0, 'lane', S.level.laneDist(e.x, -e.z).toFixed(1)); });
+let lx = 0, lz = 0, ls = '';
+for (let i = 0; t < maxT && S.state !== 'won'; i++) {
+  if (S.state === 'failed') { retries++; fails.push(S.zone.kind.slice(0, 2) + ((-S.car.cur.z - S.zone.u0) | 0) + ':' + S.failHint); if (trace) console.log('*** FAIL', S.failCause, S.failHint, 'zone', S.zone.kind); if (retries > 12) break; S.retry(); }
+  if (i % 30 === 0) S.level.unloadFar(S.car.cur.x, S.car.cur.z, 170); S.step(1 / 60, ap.drive(1 / 60, S)); t += 1 / 60; const r = S.rex; if (r.active) { rexAct++; st[r.state] = (st[r.state] ?? 0) + 1 / 60; if (r.distCar() < 30) near++; const m = Math.hypot(r.x - lx, r.z - lz); if (m > 3 && ls === 'a' && m < 40) bad += `jump${m.toFixed(1)} `; lx = r.x; lz = r.z; ls = 'a'; if (r.state === 'lunge' && r.st < 0.02 && r.lungePhase === 'go') lunges++; } else ls = '';
+  if (!isFinite(S.car.cur.x + S.car.cur.y + r.x)) { bad += 'NaN'; break; }
+  if (trace && i % 120 === 0) console.log(t.toFixed(0), S.zone.kind, 'v', S.car.speed.toFixed(0), 'cab', S.car.meters.cabin.toFixed(0), S.car.meters.left.toFixed(0), S.car.meters.right.toFixed(0), 'drv', S.car.meters.driver.toFixed(0), 'rex', r.active ? r.state + ' ' + r.distCar().toFixed(0) + 'm v' + r.speed.toFixed(0) + (r.holdBack ? ' hold' : '') : '-', 'pack', S.pack.count, 'trike', S.trike.active ? S.trike.state : '-', 'ten', S.director.tension.toFixed(2), 'q', S.director.quiet.toFixed(0), 'x' + S.score.combo);
+}
+const f = (o: Record<string, number>) => Object.entries(o).map(([k, v]) => k + ':' + v.toFixed(0)).join(' ');
+console.log(seed, fork ? 'fork' : 'main', S.state, 't', t.toFixed(0), '[' + cp.join(',') + ']', 'retries', retries, 'score', S.score.total, 'cab', S.car.meters.cabin.toFixed(0), 'timer', S.timer.toFixed(0), '| dmg', f(dmg), '| stunts', f(stN), '| fails', fails.join(' '), '| rex', f(st), 'near%', (near / Math.max(1, t * 60) * 100).toFixed(0), 'lunges', lunges, 'rec', ap.recoveries, bad.slice(0, 60), 'cpu', ((performance.now() - w0) / 1000).toFixed(1));

@@ -1,0 +1,3 @@
+import { defineConfig } from '@playwright/test';
+/** Runs against the production build. Uses the real GPU where there is one. */
+export default defineConfig({ testDir: 'tests/e2e', fullyParallel: true, workers: 3, timeout: 60000, reporter: 'list', outputDir: 'test-results', use: { baseURL: 'http://localhost:4173', viewport: { width: 1920, height: 1080 }, channel: 'chromium', launchOptions: { args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--enable-precise-memory-info', '--js-flags=--expose-gc'] } }, webServer: { command: 'npm run build && npx vite preview --port 4173 --strictPort', url: 'http://localhost:4173', reuseExistingServer: true, timeout: 60000 } });
