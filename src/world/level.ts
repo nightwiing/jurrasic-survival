@@ -192,7 +192,9 @@ export class Level {
     const lane = E + roll + (ws > 0 ? hs / ws : 0), out = E + roll + bank + rough;
     let h = lerp(out, lane, wm);
     const over = Math.abs(cd) - CONFIG.route.bound;
-    if (over > 0) { const flat = this.samp(this.bL, u) < -3.5 && this.samp(this.bR, u) < 0; h += flat ? 0 : over * 0.8 + over * over * 0.012; }
+    if (over > 0) { const flat = this.samp(this.bL, u) < -3.5 && this.samp(this.bR, u) < 0; const r = over * 0.8 + over * over * 0.012;
+      // The foot of the wall is as steep as ever; higher up it rounds off into broken ridgelines instead of climbing for ever.
+      h += flat ? 0 : r < 25 ? r : 25 + 40 * (1 - Math.exp((25 - r) / 40)) + 26 * sstep(25, 80, r) * fbm(x / 37, z / 37, this.seed + 77, 3); }
     if (u > this.finishU + 4 && this.zones[this.zones.length - 1]!.kind === 'dock') h = Math.min(h, lerp(h, -7, sstep(4, 14, u - this.finishU)));
     return h;
   }
@@ -522,12 +524,14 @@ export class Level {
   }
 
   // ---------- chunk filling ----------
+  /** Cliff faces: too steep for anything to take root or come to rest. */
+  private steep(x: number, z: number): boolean { const e = 1.6; return Math.hypot(this.height(x + e, z) - this.height(x - e, z), this.height(x, z + e) - this.height(x, z - e)) > 2 * e * 1.05; }
   private fill(c: Chunk): void {
     const S = CONFIG.world.chunk, x0 = c.cx * S, z0 = c.cz * S, rng = new Rng(hash2(c.cx, c.cz, this.seed + 101));
     const local = this.placed.get(ckey(c.cx, c.cz)) ?? [];
     const add = (p: Prop) => { c.props.push(p); };
     /** Scattered props must keep their whole footprint out of every lane. */
-    const scatter = (p: Prop) => { const d = PROP_DEFS[p.t] as { r: number; solid: boolean; box?: [number, number] }; if (d.solid && this.laneDist(p.x, -p.z) < Math.max(d.r, d.box ? Math.hypot(d.box[0], d.box[1]) : 0) * p.s + 0.6) return; c.props.push(p); };
+    const scatter = (p: Prop) => { const d = PROP_DEFS[p.t] as { r: number; solid: boolean; box?: [number, number] }; if (d.solid && this.laneDist(p.x, -p.z) < Math.max(d.r, d.box ? Math.hypot(d.box[0], d.box[1]) : 0) * p.s + 0.6) return; if (!(d as { small?: boolean }).small && this.laneDist(p.x, -p.z) > 14 && this.steep(p.x, p.z)) return; c.props.push(p); };
     for (const p of local) { const q = { ...p, hidden: false }; if (q.sy < 0) q.sy = -q.sy * q.s; else q.y = this.height(q.x, q.z) + p.y; add(q); }
     const mk = (t: PropType, x: number, z: number, s: number, sy = s, sink = 0, tilt = 0): Prop => ({ t, x, y: this.height(x, z) - sink, z, rot: rng.range(0, 6.283), s, sy, tint: rng.next(), tilt, hidden: false });
     const cellN = Math.round(S / CONFIG.world.treeCell), cs = S / cellN;

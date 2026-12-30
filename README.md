@@ -2,7 +2,7 @@
 
 A complete 3D chase game in the browser. Record tides have drowned the fences on Harrow Key. You are Wren, night-shift mechanic, with an untested old park Jeep, a Tyrannosaurus on your scent, and twelve minutes to reach the last ferry.
 
-Everything you see and hear is generated in code. There are no external models, textures, fonts or audio files.
+Models, animation, music and sound are generated in code. Ground, bark, rock, leaf, metal, plank and concrete textures are baked from CC0 scans by Poly Haven: sources are in `public/assets/forest/CREDITS.md`, and `node scripts/bake-forest.mjs <cacheDir>` rebuilds them. The menu fonts (Stardos Stencil, Barlow Condensed) are bundled under the SIL Open Font License; the licences sit next to them in `public/assets/fonts/`.
 
 ## Run it
 

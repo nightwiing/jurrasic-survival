@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { damp, lerp } from '../core/math';
-import { foliageMaterial, terrainMaterial, waterMaterial } from '../fx/materials';
+import { foliageDepth, foliageMaterial, terrainMaterial, waterMaterial } from '../fx/materials';
 import { ckey, type Chunk, type Deck, type Level } from './level';
-import { merge, paint, propGeometry, tube } from './propGeometry';
+import { surf, merge, paint, propGeometry, tube } from './propGeometry';
 import { PROP_DEFS, PROP_TYPES, type Prop, type PropType } from './props';
 
 const S = CONFIG.world.chunk, N = CONFIG.world.chunkSegs;
@@ -21,7 +21,7 @@ export class WorldView {
   private tMat = terrainMaterial(); private wMat = waterMaterial(); private water: THREE.Mesh;
   private idx: THREE.BufferAttribute[] = [];
   private free: THREE.BufferGeometry[][] = [[], [], []];
-  private deckMeshes = new Map<number, THREE.Group>(); private deckMat: THREE.MeshLambertMaterial; private statics = new THREE.Group();
+  private deckMeshes = new Map<number, THREE.Group>(); private deckMat: THREE.Material; private depthMat = foliageDepth(); private statics = new THREE.Group();
   private pool: { light: THREE.PointLight; id: number; w: number }[] = [];
   private glow: THREE.Points | null = null; private glowA!: THREE.BufferAttribute; private glowIds: number[] = [];
   /** Lamps that have been knocked out by set pieces. */ readonly dead = new Set<number>();
@@ -33,12 +33,12 @@ export class WorldView {
   level: Level; q: ViewQuality; private clock = 0;
   constructor(level: Level, q: ViewQuality) {
     this.level = level; this.q = q;
-    const dbl = THREE.DoubleSide, solid = foliageMaterial({ wind: 0 }), leaf = foliageMaterial({ wind: 0.9, bend: true, side: dbl }), wood = foliageMaterial({ wind: 0.34, side: dbl }), bam = foliageMaterial({ wind: 0.8, side: dbl }), glow = foliageMaterial({ wind: 0, glow: 1.6 });
+    const dbl = THREE.DoubleSide, solid = foliageMaterial({ wind: 0 }), leaf = foliageMaterial({ plant: true, wind: 0.9, bend: true, side: dbl }), wood = foliageMaterial({ plant: true, wind: 0.34, side: dbl }), bam = foliageMaterial({ plant: true, wind: 0.8, side: dbl }), glow = foliageMaterial({ wind: 0, glow: 1.6 });
     const matOf = (t: PropType) => (['fern', 'grass', 'cycad', 'reed', 'shoots'].includes(t) ? leaf : t === 'bamboo' ? bam : ['giantA', 'giantB', 'tree', 'sapling', 'dead', 'palm'].includes(t) ? wood : t === 'shroom' ? glow : t === 'pipe' ? foliageMaterial({ wind: 0, side: dbl }) : solid);
     const geo = propGeometry();
     for (const t of PROP_TYPES) {
       const g = geo[t], m = matOf(t), d = PROP_DEFS[t], small = d.small, capN = small ? 5200 : t === 'bamboo' ? 1300 : 700, capF = t === 'bamboo' ? 4200 : 2400;
-      const mk = (gg: THREE.BufferGeometry, c: number, sh: boolean) => { const im = new THREE.InstancedMesh(gg, m, c); im.frustumCulled = false; im.castShadow = sh; im.receiveShadow = true; im.count = 0; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.name = t; this.group.add(im); return im; };
+      const mk = (gg: THREE.BufferGeometry, c: number, sh: boolean) => { const im = new THREE.InstancedMesh(gg, m, c); im.frustumCulled = false; im.castShadow = sh; im.receiveShadow = true; if (gg.attributes.lay) im.customDepthMaterial = this.depthMat; im.count = 0; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.name = t; this.group.add(im); return im; };
       this.batches.push({ near: mk(g.near, capN, !small || t === 'cycad'), far: g.far ? mk(g.far, capF, false) : null, nN: 0, nF: 0, range: d.near || 1e9, capN, capF });
     }
     for (const st of [1, 2, 4]) this.idx.push(this.gridIndex(st));
@@ -129,7 +129,7 @@ export class WorldView {
     for (const v of this.views.values()) {
       const mx = (v.chunk.cx + 0.5) * S, mz = (v.chunk.cz + 0.5) * S, d = Math.hypot(mx - cx, mz - cz), dp = Math.hypot(mx - px, mz - pz), lod = d < 72 ? 0 : d < 125 ? 1 : 2;
       if (v.lod !== lod && (builds > 0 || v.lod < 0)) {
-        if (!v.meshes[lod]) { builds--; const me = new THREE.Mesh(this.chunkGeo(v.chunk, lod), this.tMat); me.position.set(v.chunk.cx * S, 0, v.chunk.cz * S); me.receiveShadow = true; me.updateMatrix(); me.matrixAutoUpdate = false; v.meshes[lod] = me; this.group.add(me); }
+        if (!v.meshes[lod]) { builds--; const me = new THREE.Mesh(this.chunkGeo(v.chunk, lod), this.tMat); me.position.set(v.chunk.cx * S, 0, v.chunk.cz * S); me.receiveShadow = true; me.renderOrder = 1; me.updateMatrix(); me.matrixAutoUpdate = false; v.meshes[lod] = me; this.group.add(me); }
         v.lod = lod; v.meshes.forEach((m, i) => { if (m) m.visible = i === lod; });
       }
       if (v.dirty) { v.dirty = false; v.blocks = this.blocksOf(v.chunk); }
@@ -172,9 +172,9 @@ export class WorldView {
     if (d.style === 'ferry') return g;
     if (d.kind === 'wood') {
       const n = Math.round(d.len / 0.52);
-      for (let i = 0; i < n; i++) { const s = (i + 0.5) * d.len / n, j = Math.sin(i * 7.3 + d.id) * 0.5; push(paint(new THREE.BoxGeometry(W + j * 0.4, 0.12, d.len / n - 0.06), j > 0.2 ? 0x6c5739 : 0x574630, undefined, 0.2), j * 0.12, yAt(s) - 0.06, -s); if (d.collapse && i % 3 === 2) { const gg = merge(l.splice(0)); const m = new THREE.Mesh(gg, this.deckMat); m.castShadow = m.receiveShadow = true; g.add(m); } }
+      for (let i = 0; i < n; i++) { const s = (i + 0.5) * d.len / n, j = Math.sin(i * 7.3 + d.id) * 0.5; push(surf(paint(new THREE.BoxGeometry(W + j * 0.4, 0.12, d.len / n - 0.06), j > 0.2 ? 0x8a7558 : 0x74634c, undefined, 0.2), 'planks'), j * 0.12, yAt(s) - 0.06, -s); if (d.collapse && i % 3 === 2) { const gg = merge(l.splice(0)); const m = new THREE.Mesh(gg, this.deckMat); m.castShadow = m.receiveShadow = true; g.add(m); } }
     } else {
-      push(paint(new THREE.BoxGeometry(W, 0.3, d.len), 0x47524f, 0x5d6a65, 0.06), 0, yAt(d.len / 2) - 0.15, -d.len / 2);
+      push(surf(paint(new THREE.BoxGeometry(W, 0.3, d.len), 0x565e5b, 0x6a736f, 0.06), d.style === 'ramp' ? 'plate' : 'concrete'), 0, yAt(d.len / 2) - 0.15, -d.len / 2);
       if (d.style === 'ramp') for (let s = 2; s < d.len; s += 3) push(paint(new THREE.BoxGeometry(W * 0.94, 0.05, 0.45), 0xe0a030), 0, 0.02, -s);
     }
     for (const x of [-1, 1]) {
@@ -192,7 +192,7 @@ export class WorldView {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); this.glowA = new THREE.BufferAttribute(col, 4); g.setAttribute('lc', this.glowA);
     const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uH: { value: 900 } },
       vertexShader: `attribute vec4 lc; varying vec4 vC; varying float vD; uniform float uH; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vD = -mv.z; vC = lc; gl_Position = projectionMatrix * mv; gl_PointSize = clamp( uH * 2.1 / max(vD,1.0), 2.0, 240.0 ); }`,
-      fragmentShader: `varying vec4 vC; varying float vD; void main(){ float d = length(gl_PointCoord-0.5)*2.0; float a = exp(-d*d*9.0)*1.6 + exp(-d*d*120.0)*7.0; a *= smoothstep(1.0,0.75,d) * vC.a * exp(-vD*0.0085) * smoothstep(1.0,4.0,vD); gl_FragColor = vec4( vC.rgb * a, 1.0 ); }` });
+      fragmentShader: `varying vec4 vC; varying float vD; void main(){ float d = length(gl_PointCoord-0.5)*2.0; float a = exp(-d*d*11.0)*0.62 + exp(-d*d*190.0)*6.0; a *= smoothstep(1.0,0.75,d) * vC.a * exp(-vD*0.0085) * smoothstep(1.0,4.0,vD); gl_FragColor = vec4( vC.rgb * a, 1.0 ); }` });
     this.glow = new THREE.Points(g, m); this.glow.frustumCulled = false; this.glow.renderOrder = 5; this.group.add(this.glow);
   }
   private lampY(l: { x: number; y: number; z: number }): number { if (l.y > 5.3 && l.y < 5.5) return l.y; const u = -l.z, L = this.level; return L.elevation(u) + l.y; }
@@ -219,7 +219,7 @@ export class WorldView {
   // ---------- set dressing ----------
   private buildGarage(): void {
     const Z = this.level.zones[0]!, L = Z.u1 - Z.u0, W = 19, H = 9, y = 4, l: THREE.BufferGeometry[] = [], roof: THREE.BufferGeometry[] = [];
-    const add = (w: number, h: number, d: number, x: number, yy: number, z: number, a: number, b = a, t = l) => t.push(paint(new THREE.BoxGeometry(w, h, d), a, b, 0.05).translate(x, yy, z));
+    const add = (w: number, h: number, d: number, x: number, yy: number, z: number, a: number, b = a, t = l) => t.push(surf(paint(new THREE.BoxGeometry(w, h, d), a, b, 0.05), h > 5 || t === roof && w > 9 && d > 3 ? 'steel' : 'plate').translate(x, yy, z));
     for (const s of [-1, 1]) {
       add(0.4, H + 1, L + 12, s * W, y + H / 2 - 0.5, -L / 2 + 6, 0x24312f, 0x32423e); add(0.44, 0.7, L + 12, s * (W - 0.05), y + 1.6, -L / 2 + 6, 0xb07f20);
       for (let u = 8; u < L; u += 15) { add(0.6, H, 0.5, s * (W - 0.3), y + H / 2, -u, 0x3b4b47); add(0.2, 1.7, 5, s * (W - 0.18), y + 6, -u - 7, 0x40565a, 0x6f8c8c); }
@@ -234,7 +234,7 @@ export class WorldView {
     const mk = (a: THREE.BufferGeometry[]) => { const m = new THREE.Mesh(merge(a), this.deckMat); m.castShadow = m.receiveShadow = true; this.statics.add(m); return m; };
     mk(l); this.garageRoof.push(mk(roof));
     for (const s of [-1, 1]) {
-      const p: THREE.BufferGeometry[] = [paint(new THREE.BoxGeometry(5.6, 7, 0.24), 0x4b3a2a, 0x6a4c30)]; for (let k = -2; k <= 2; k++) p.push(paint(new THREE.BoxGeometry(5.4, 0.18, 0.4), 0x2c2a26).translate(0, k * 1.5, 0)); p.push(paint(new THREE.BoxGeometry(0.4, 6.8, 0.34), 0xb88a2a).translate(-s * 2.5, 0, 0));
+      const p: THREE.BufferGeometry[] = [surf(paint(new THREE.BoxGeometry(5.6, 7, 0.24), 0x6b5a46, 0x8a6c50), 'planks')]; for (let k = -2; k <= 2; k++) p.push(paint(new THREE.BoxGeometry(5.4, 0.18, 0.4), 0x2c2a26).translate(0, k * 1.5, 0)); p.push(paint(new THREE.BoxGeometry(0.4, 6.8, 0.34), 0xb88a2a).translate(-s * 2.5, 0, 0));
       const d = new THREE.Group(), m = new THREE.Mesh(merge(p), this.deckMat); m.castShadow = m.receiveShadow = true; m.position.x = -s * 2.8; d.add(m); d.position.set(s * 5.6, y + 3.4, 9.4); this.statics.add(d); this.doors.push(d);
     }
     // Hanging tools, hooks and chains that sway with each footstep.
@@ -246,7 +246,7 @@ export class WorldView {
   }
   private buildFerry(): void {
     const F = this.level.ferry, g = new THREE.Group(), l: THREE.BufferGeometry[] = []; g.position.set(F.x, 0, F.z);
-    const add = (w: number, h: number, d: number, x: number, y: number, z: number, a: number, b = a) => l.push(paint(new THREE.BoxGeometry(w, h, d), a, b, 0.05).translate(x, y, z));
+    const add = (w: number, h: number, d: number, x: number, y: number, z: number, a: number, b = a) => l.push((a === 0xffd28a ? (g: THREE.BufferGeometry) => g : (g: THREE.BufferGeometry) => surf(g, 'plate'))(paint(new THREE.BoxGeometry(w, h, d), a, b, 0.05)).translate(x, y, z));
     // Local -Z is away from the dock. Deck spans z = +33 .. -36.
     add(19, 3.1, 69, 0, 1.6, -1.5, 0x7a2f22, 0x34474a); add(18.2, 0.1, 68, 0, 3.25, -1.5, 0x55625c, 0x66736c);
     for (const s of [-1, 1]) { add(0.5, 1.5, 66, s * 9.2, 4, -1.5, 0xd9d2bb, 0xe8e2cd); add(0.56, 0.25, 66, s * 9.2, 4.5, -1.5, 0xc4542c); for (let z = -30; z < 30; z += 8) add(0.4, 6, 0.4, s * 9, 6, z, 0xd9d2bb); }

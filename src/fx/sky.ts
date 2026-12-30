@@ -16,12 +16,12 @@ export class Weather {
       vertexShader: `varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position,1.0); gl_Position = p.xyww; }`,
       fragmentShader: `uniform sampler2D uNoise; uniform float uTime,uFlash,uDawn,uStorm; uniform vec3 uFog; varying vec3 vD;
       void main(){ vec3 d=normalize(vD); float h=max(d.y,0.0); vec3 M=normalize(vec3(-0.42,0.50,-0.757));
-        vec3 night=mix(vec3(0.030,0.066,0.078),vec3(0.008,0.020,0.030),smoothstep(0.0,0.7,h));
+        vec3 night=mix(vec3(0.034,0.052,0.066),vec3(0.010,0.017,0.026),smoothstep(0.0,0.7,h));
         vec3 S=normalize(vec3(0.1,0.05,-1.0)); float sd=max(dot(d,S),0.0); vec3 dawn=mix(vec3(0.62,0.40,0.28),vec3(0.16,0.27,0.36),smoothstep(0.0,0.42,h))+vec3(0.9,0.42,0.16)*pow(sd,9.0)*0.8;
         vec3 c=mix(night,dawn,uDawn); vec2 q=d.xz/(h+0.16); float n=texture2D(uNoise,q*0.035+uTime*0.0016).b*0.6+texture2D(uNoise,q*0.09-uTime*0.003).b*0.4; float cl=smoothstep(0.62-0.34*uStorm,0.95-0.2*uStorm,n);
         float md=max(dot(d,M),0.0); float disc=smoothstep(0.9993,0.9996,md); float star=step(0.9965,texture2D(uNoise,q*0.31).a)*smoothstep(0.05,0.4,h)*(1.0-uDawn);
         c+=(vec3(0.75,0.85,0.88)*disc*2.6+vec3(0.35,0.5,0.55)*pow(md,40.0)*0.5+star*0.5)*(1.0-cl*0.93)*(1.0-uDawn*0.85);
-        vec3 cc=mix(mix(vec3(0.022,0.044,0.052),vec3(0.085,0.125,0.14),pow(md,6.0)),mix(vec3(0.34,0.27,0.26),vec3(0.95,0.55,0.32),pow(sd,4.0)),uDawn); c=mix(c,cc*(0.55+0.7*n),cl*0.9);
+        vec3 cc=mix(mix(vec3(0.026,0.037,0.047),vec3(0.095,0.118,0.138),pow(md,6.0)),mix(vec3(0.34,0.27,0.26),vec3(0.95,0.55,0.32),pow(sd,4.0)),uDawn); c=mix(c,cc*(0.55+0.7*n),cl*0.9);
         c+=uFlash*vec3(0.55,0.68,0.8)*(0.15+1.3*cl*n); c=mix(uFog*(1.0+0.7*pow(md,5.0)),c,smoothstep(-0.02,0.26,d.y)); gl_FragColor=vec4(c,1.0); }` });
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), this.sm); this.sky.frustumCulled = false; this.sky.renderOrder = -10; this.group.add(this.sky);
     this.moon.castShadow = true; this.moon.shadow.bias = -0.0006; this.moon.shadow.normalBias = 0.06; const sc = this.moon.shadow.camera; sc.left = sc.bottom = -44; sc.right = sc.top = 44; sc.near = 5; sc.far = 170; this.group.add(this.moon, this.moon.target, this.hemi);
@@ -55,10 +55,10 @@ export class Weather {
     if (!this.frozen && st > 0.3 && dw < 0.5) { this.nextBolt -= dt * (0.4 + st); if (this.nextBolt <= 0) { this.nextBolt = lerp(CONFIG.weather.lightningMax, CONFIG.weather.lightningMin, st) * (0.6 + this.rnd() * 0.8); this.strike(x, y, z); } }
     this.flashT = Math.max(0, this.flashT - dt); const k = this.reduceFlash ? 0.16 * Math.sin(this.flashT / 0.42 * Math.PI) : this.flashT > 0 ? (this.flashT > 0.3 ? 1 : this.flashT > 0.22 ? 0.25 : this.flashT / 0.22 * 0.8) : 0; const F = k * this.flash; U.uFlash.value = F;
     this.boltT -= dt; this.bolt.visible = this.boltT > 0 && !this.reduceFlash;
-    const f = this.fog.color; f.setRGB(lerp(0.013, 0.019, st), lerp(0.036, 0.043, st), lerp(0.044, 0.053, st)); f.lerp(_c.setRGB(0.40, 0.35, 0.33), dw); f.multiplyScalar(this.brightness * (1 - 0.45 * ind)); f.r += F * 0.16; f.g += F * 0.21; f.b += F * 0.25;
+    const f = this.fog.color; f.setRGB(lerp(0.017, 0.023, st), lerp(0.028, 0.034, st), lerp(0.036, 0.043, st)); f.lerp(_c.setRGB(0.40, 0.35, 0.33), dw); f.multiplyScalar(this.brightness * (1 - 0.45 * ind)); f.r += F * 0.16; f.g += F * 0.21; f.b += F * 0.25;
     this.fog.near = lerp(0.0068, 0.0105, st) * (1 + this.haze * 1.5) * (1 - ind * 0.55) * (1 - dw * 0.35); this.fog.far = damp(this.fog.far, y - 2, 1.4, dt);
-    this.sm.uniforms.uDawn!.value = dw; this.sm.uniforms.uStorm!.value = st; (this.sm.uniforms.uFog!.value as THREE.Color).copy(f); U.uSky.value.setRGB(0.032 + 0.3 * dw + F * 0.4, 0.072 + 0.26 * dw + F * 0.5, 0.088 + 0.26 * dw + F * 0.6);
-    this.moon.color.setRGB(lerp(0.50, 1, dw), lerp(0.74, 0.70, dw), lerp(0.86, 0.48, dw)); this.moon.intensity = (lerp(1.75, 1.3, st) + dw * 0.5 + F * 5) * this.brightness; this.hemi.color.setRGB(lerp(0.28, 0.75, dw) + F, lerp(0.50, 0.66, dw) + F, lerp(0.58, 0.7, dw) + F); this.hemi.groundColor.setRGB(lerp(0.09, 0.3, dw), lerp(0.12, 0.25, dw), lerp(0.08, 0.2, dw)); this.hemi.intensity = (1.05 + dw * 0.35 + F * 1.6) * this.brightness * (1 - ind * 0.42);
+    this.sm.uniforms.uDawn!.value = dw; this.sm.uniforms.uStorm!.value = st; (this.sm.uniforms.uFog!.value as THREE.Color).copy(f); U.uSky.value.setRGB(0.040 + 0.3 * dw + F * 0.4, 0.060 + 0.26 * dw + F * 0.5, 0.088 + 0.26 * dw + F * 0.6);
+    this.moon.color.setRGB(lerp(0.62, 1, dw), lerp(0.73, 0.70, dw), lerp(0.86, 0.48, dw)); this.moon.intensity = (lerp(1.75, 1.3, st) + dw * 0.5 + F * 5) * this.brightness; this.hemi.color.setRGB(lerp(0.34, 0.75, dw) + F, lerp(0.43, 0.66, dw) + F, lerp(0.53, 0.7, dw) + F); this.hemi.groundColor.setRGB(lerp(0.09, 0.3, dw), lerp(0.12, 0.25, dw), lerp(0.08, 0.2, dw)); this.hemi.intensity = (1.05 + dw * 0.35 + F * 1.6) * this.brightness * (1 - ind * 0.42);
     // Snap the shadow frustum to texels so edges do not crawl.
     const tx = 88 / (this.moon.shadow.mapSize.x || 1024), dx = lerp(-0.42, -0.25, dw), dz = lerp(-0.757, -0.8, dw), dy = lerp(0.72, 0.45, dw), sx = Math.round((x + dx * 0) / tx) * tx, sz = Math.round((z - 14) / tx) * tx; this.moon.target.position.set(sx, Math.round(y), sz); this.moon.position.set(sx + dx * 90, Math.round(y) + dy * 90, sz + dz * 90);
     const amt = Math.min(1, st * 1.2 + 0.1) * (1 - dw); this.rain.geometry.setDrawRange(0, Math.floor(this.rainMax * amt) * 2); this.rain.visible = amt > 0.02; this.rm.uniforms.uA!.value = 0.10 + st * 0.12; (this.rm.uniforms.uC!.value as THREE.Vector3).copy(cam.position); (this.rm.uniforms.uV!.value as THREE.Vector3).set(vx, vy, vz);

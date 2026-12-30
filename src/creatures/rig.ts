@@ -8,6 +8,7 @@ export interface LegDef { bones: [string, string, string, string]; root: string;
 export interface RigDef {
   id: string; bones: [string, string | null, V][]; prims: Prim[]; parts: () => Part[]; color: (x: number, y: number, z: number, n: V, out: THREE.Color) => void; cell: number; soft: number;
   legs: LegDef[]; gait: GaitSpec; neck: string[]; head: string; jaw: string; jawRest: number; tail: string[]; spine: string[]; bob: number; sway: number; bump: number; eye: number; gloss?: number;
+  /** Optional GLSL run per pixel: may change `diffuseColor.rgb`; `vRest` is the rest-pose position. */ paint?: string;
 }
 /** What a creature is doing right now; every value is smoothed by the rig so states blend. */
 export interface PoseIn { speed: number; turn: number; lookYaw: number; lookPitch: number; jaw: number; headDrop: number; crouch: number; pitch: number; roll: number; breath: number; excite: number; flap: number; wing: number }
@@ -17,13 +18,30 @@ let skinMat: Map<string, THREE.MeshStandardMaterial> | null = null;
 function material(d: RigDef): THREE.MeshStandardMaterial {
   skinMat ??= new Map(); const have = skinMat.get(d.id); if (have) return have;
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: d.gloss ?? 0.62, metalness: 0, side: d.id === 'ptera' || d.id === 'raptor' ? THREE.DoubleSide : THREE.FrontSide });
-  m.onBeforeCompile = (s) => { Object.assign(s.uniforms, { uNoise: U.uNoise, uFlash: U.uFlash });
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute float glow; varying float vGlow; varying vec3 vRest; varying vec3 vRN;`).replace('#include <begin_vertex>', `#include <begin_vertex>\n vGlow=glow; vRest=position; vRN=normal;`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D uNoise; uniform float uFlash; varying float vGlow; varying vec3 vRest; varying vec3 vRN;
-      vec4 tri(float s){ vec3 w=abs(vRN); w/=w.x+w.y+w.z; return texture2D(uNoise,vRest.zy*s)*w.x+texture2D(uNoise,vRest.xz*s)*w.y+texture2D(uNoise,vRest.xy*s)*w.z; }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n vec4 sk=tri(${(d.bump * 0.55).toFixed(3)}), sk2=tri(${(d.bump * 1.9).toFixed(3)}); if(vGlow<0.01) diffuseColor.rgb*=0.62+0.42*sk.b+0.36*sk2.b;`)
-      .replace('#include <normal_fragment_maps>', `if(vGlow<0.01){ vec2 g=(sk.rg-0.5)*0.55+(sk2.rg-0.5)*0.8; vec3 t=normalize(cross(normal,vec3(0.0,1.0,0.01))); normal=normalize(normal-t*g.x-cross(normal,t)*g.y); }`)
-      .replace('#include <emissivemap_fragment>', `float rimF=pow(1.0-clamp(dot(normalize(vViewPosition),normal),0.0,1.0),3.0); totalEmissiveRadiance+=vec3(0.05,0.09,0.105)*rimF*(0.8+6.0*uFlash); totalEmissiveRadiance+=vColor.rgb*vGlow*${d.eye.toFixed(1)};`); };
+  // Skin is projected from three sides in the rest pose, so it stays glued on while the body moves. vAx carries the rest axes into view space for the bumps.
+  m.onBeforeCompile = (s) => { Object.assign(s.uniforms, { uNoise: U.uNoise, uHide: U.uHide, uFlash: U.uFlash, uWet: U.uWet });
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute float glow; varying float vGlow; varying vec3 vRest; varying vec3 vRN; varying mat3 vAx;`).replace('#include <begin_vertex>', `#include <begin_vertex>\n vGlow=glow; vRest=position; vRN=normal;`)
+      .replace('#include <skinnormal_vertex>', `#include <skinnormal_vertex>\n #ifdef USE_SKINNING\n vAx=normalMatrix*mat3(skinMatrix);\n #else\n vAx=normalMatrix;\n #endif`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D uNoise,uHide; uniform float uFlash,uWet; varying float vGlow; varying vec3 vRest; varying vec3 vRN; varying mat3 vAx; vec3 skG; float skH; bool isSkin;
+      // Height, per-scale id and a rest-space gradient from one triplanar lookup.
+      vec4 tri(sampler2D t,vec3 p,vec3 w,out vec3 g){ vec4 a=texture2D(t,p.zy),b=texture2D(t,p.xz),c=texture2D(t,p.xy); vec2 ga=a.rg*2.0-1.0,gb=b.rg*2.0-1.0,gc=c.rg*2.0-1.0; g=vec3(0.0,ga.y,ga.x)*w.x+vec3(gb.x,0.0,gb.y)*w.y+vec3(gc.x,gc.y,0.0)*w.z; return a*w.x+b*w.y+c*w.z; }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      isSkin=abs(vGlow)<0.01; skG=vec3(0.0); skH=1.0;
+      if(isSkin){ vec3 w=pow(abs(normalize(vRN)),vec3(4.0)); w/=w.x+w.y+w.z; vec3 g1,g2,g3,g4;
+        vec4 fine=tri(uHide,vRest*${(d.bump * 0.95).toFixed(3)},w,g1), big=tri(uHide,vRest*${(d.bump * 0.31).toFixed(3)}+0.37,w,g2), lump=tri(uNoise,vRest*${(d.bump * 0.23).toFixed(3)},w,g3);
+        // Hanging skin: long folds that run down the flanks and round the neck.
+        vec4 fold=tri(uNoise,vRest*vec3(0.10,0.07,0.52)*${d.bump.toFixed(2)},w,g4); float bk=smoothstep(0.35,0.75,lump.b);
+        skG=g1*0.60+g2*0.75*bk+g3*0.55+g4*vec3(0.2,0.15,0.9)*1.15; skH=fine.b*mix(1.0,0.45+0.55*big.b,bk);
+        diffuseColor.rgb*=(0.42+0.70*skH)*(0.80+0.36*fine.a)*(0.70+0.62*lump.b)*(0.72+0.5*fold.b);
+        ${d.paint ?? ''} }
+      else if(vGlow<-2.5){ vec4 v=texture2D(uNoise,vec2(vRest.x*0.22,vRest.z*1.7)),b=texture2D(uNoise,vRest.xz*0.6); diffuseColor.rgb*=0.45+0.6*v.b+0.45*b.b; } // wing skin
+      else if(vGlow<-1.5){ diffuseColor.rgb*=0.45+1.0*texture2D(uNoise,vRest.zy*vec2(2.0,14.0)+vRest.x*3.0).b; } // feathers
+      else if(vGlow<0.0){ vec3 w=pow(abs(normalize(vRN)),vec3(4.0)); w/=w.x+w.y+w.z; vec3 g; diffuseColor.rgb*=0.55+0.9*tri(uNoise,vRest*${(d.bump * 0.6).toFixed(3)},w,g).b; }`)
+      // Eyes adapt to headlights: very strong light is compressed, so pale hides keep their markings.
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n { vec3 ir=reflectedLight.directDiffuse/max(diffuseColor.rgb,vec3(0.004)); float k=max(ir.r,max(ir.g,ir.b)); reflectedLight.directDiffuse*=k>0.7?(0.7+(k-0.7)/(1.0+(k-0.7)*0.9))/k:1.0; }`)
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor=isSkin?mix(0.78,0.40,uWet*(0.35+0.65*skH))+0.12*(1.0-skH):vGlow>0.0?0.08:vGlow<-1.5?0.86:0.38;`)
+      .replace('#include <normal_fragment_maps>', `if(isSkin){ vec3 rn=normalize(vRN); vec3 g=skG-dot(skG,rn)*rn; normal=normalize(normal-vAx*g*0.62); }`)
+      .replace('#include <emissivemap_fragment>', `float rimF=pow(1.0-clamp(dot(normalize(vViewPosition),normal),0.0,1.0),3.0); totalEmissiveRadiance+=vec3(0.055,0.066,0.078)*rimF*(0.32+6.0*uFlash); totalEmissiveRadiance+=vColor.rgb*max(vGlow,0.0)*${d.eye.toFixed(1)};`); };
   m.customProgramCacheKey = () => 'skin' + d.id; skinMat.set(d.id, m); return m;
 }
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), v5 = new THREE.Vector3(), v6 = new THREE.Vector3(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), eu = new THREE.Euler(), inv = new THREE.Matrix4(), ONE = new THREE.Vector3(1, 1, 1);

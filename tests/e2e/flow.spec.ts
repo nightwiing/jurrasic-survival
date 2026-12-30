@@ -1,6 +1,6 @@
 import { boot, ev, expect, phase, shot, startStory, test } from './util';
 test('every menu opens and closes by keyboard', async ({ page }) => {
-  await boot(page); const has = (t: string) => expect(page.locator('.screen')).toContainText(t); for (const [n, t] of [[2, 'Best runs'], [3, 'Pick a recording|Red blinking'], [4, 'Master volume'], [5, 'built entirely in code']] as const) { for (let i = 0; i < n; i++) await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await expect(page.locator('.screen')).toContainText(new RegExp(t)); await page.keyboard.press('Escape'); await has('Harrow Key'); }
+  await boot(page); const has = (t: string) => expect(page.locator('.screen')).toContainText(t); for (const [n, t] of [[2, 'Best runs'], [3, 'Pick a recording|Red blinking'], [4, 'Master volume'], [5, 'animated in code']] as const) { for (let i = 0; i < n; i++) await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await expect(page.locator('.screen')).toContainText(new RegExp(t)); await page.keyboard.press('Escape'); await has('Harrow Key'); }
   await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await phase(page, 'garage'); await has('Reinforced Glass'); await page.waitForTimeout(900); await shot(page, 'garage'); await page.keyboard.press('Escape'); await phase(page, 'title');
 });
 test('settings persist, keys rebind, upgrades and paint apply', async ({ page }) => {

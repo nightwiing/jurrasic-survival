@@ -109,9 +109,9 @@ export const CONFIG = {
   weather: { thunderSpeed: 343, lightningMin: 5, lightningMax: 16 },
 
   quality: {
-    low: { tris: 380000, view: 130, density: 0.5, shadow: 0, pixelRatio: 0.85, post: true, bloom: false, rain: 700, particles: 500, motionBlur: false, lamps: 2 },
-    medium: { tris: 680000, view: 178, density: 0.85, shadow: 1024, pixelRatio: 1, post: true, bloom: true, rain: 1600, particles: 1000, motionBlur: false, lamps: 4 },
-    high: { tris: 1300000, view: 240, density: 1, shadow: 2048, pixelRatio: 1.5, post: true, bloom: true, rain: 2600, particles: 1600, motionBlur: true, lamps: 5 },
+    low: { tris: 380000, view: 130, density: 0.5, shadow: 0, pixelRatio: 0.85, post: true, bloom: false, ao: false, rain: 700, particles: 500, motionBlur: false, lamps: 2 },
+    medium: { tris: 680000, view: 178, density: 0.85, shadow: 1024, pixelRatio: 1, post: true, bloom: true, ao: true, rain: 1600, particles: 1000, motionBlur: false, lamps: 4 },
+    high: { tris: 1300000, view: 240, density: 1, shadow: 2048, pixelRatio: 1.5, post: true, bloom: true, ao: true, rain: 2600, particles: 1600, motionBlur: true, lamps: 5 },
   },
   autoScale: { min: 0.55, lowFps: 50, highFps: 58, step: 0.08, interval: 1.5 },
 };

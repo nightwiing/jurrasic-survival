@@ -55,7 +55,7 @@ export function buildHull(prims: Prim[], bones: string[], cell: number, soft: nu
   return { pos: new Float32Array(pos), nrm, idx, weights, count: N };
 }
 const _c8 = new Array<number>(8).fill(0), _ea = [0, 2, 4, 6, 0, 1, 4, 5, 0, 1, 2, 3], _eb = [1, 3, 5, 7, 2, 3, 6, 7, 4, 5, 6, 7];
-/** Extra hard parts (teeth, claws, horns, eyes) rigidly bound to a bone. `glow` marks reflective eyes. */
+/** Extra hard parts (teeth, claws, horns, eyes) rigidly bound to a bone. `glow` marks reflective eyes; other parts get -1, so the shader keeps scales off them. */
 export interface Part { bone: string; geo: THREE.BufferGeometry; color: number; glow?: number }
 export function assemble(h: Hull, parts: Part[], bones: string[], color: (x: number, y: number, z: number, n: [number, number, number], out: THREE.Color) => void): THREE.BufferGeometry {
   let N = h.count, I = h.idx.length; const pg = parts.map((p) => { const g = p.geo; if (!g.attributes.normal) g.computeVertexNormals(); const c = g.attributes.position!.count; N += c; I += g.index ? g.index.count : c; return g; });
@@ -63,6 +63,6 @@ export function assemble(h: Hull, parts: Part[], bones: string[], color: (x: num
   pos.set(h.pos); nrm.set(h.nrm); idx.set(h.idx);
   for (let v = 0; v < h.count; v++) { color(h.pos[v * 3]!, h.pos[v * 3 + 1]!, h.pos[v * 3 + 2]!, [h.nrm[v * 3]!, h.nrm[v * 3 + 1]!, h.nrm[v * 3 + 2]!], c); col.set([c.r, c.g, c.b], v * 3); const w = h.weights[v]!; for (let k = 0; k < w.i.length; k++) { si[v * 4 + k] = w.i[k]!; sw[v * 4 + k] = w.w[k]!; } }
   let v = h.count, q = h.idx.length;
-  parts.forEach((p, n) => { const g = pg[n]!, a = g.attributes.position!, b = g.attributes.normal!, o = v, bn = bones.indexOf(p.bone); if (bn < 0) throw new Error('unknown bone ' + p.bone); c.set(p.color); for (let i = 0; i < a.count; i++, v++) { pos.set([a.getX(i), a.getY(i), a.getZ(i)], v * 3); nrm.set([b.getX(i), b.getY(i), b.getZ(i)], v * 3); col.set([c.r, c.g, c.b], v * 3); glow[v] = p.glow ?? 0; si[v * 4] = bn; sw[v * 4] = 1; } if (g.index) for (let i = 0; i < g.index.count; i++) idx[q++] = o + g.index.getX(i); else for (let i = 0; i < a.count; i++) idx[q++] = o + i; g.dispose(); });
+  parts.forEach((p, n) => { const g = pg[n]!, a = g.attributes.position!, b = g.attributes.normal!, o = v, bn = bones.indexOf(p.bone); if (bn < 0) throw new Error('unknown bone ' + p.bone); c.set(p.color); for (let i = 0; i < a.count; i++, v++) { pos.set([a.getX(i), a.getY(i), a.getZ(i)], v * 3); nrm.set([b.getX(i), b.getY(i), b.getZ(i)], v * 3); col.set([c.r, c.g, c.b], v * 3); glow[v] = p.glow || -1; si[v * 4] = bn; sw[v * 4] = 1; } if (g.index) for (let i = 0; i < g.index.count; i++) idx[q++] = o + g.index.getX(i); else for (let i = 0; i < a.count; i++) idx[q++] = o + i; g.dispose(); });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('glow', new THREE.BufferAttribute(glow, 1)); g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); g.setIndex(new THREE.BufferAttribute(idx, 1)); return g;
 }
